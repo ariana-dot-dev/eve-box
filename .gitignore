@@ -9,6 +9,9 @@ dist/
 .env.local
 .env.*.local
 
+# Eve build output of the e2e app
+.eve/
+
 # Logs
 *.log
 npm-debug.log*

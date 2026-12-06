@@ -1,53 +1,21 @@
-# Releasing `@asciidev/eve-box`
+# Release `@boatdev/eve`
 
-This package ships on npm as the public scoped package `@asciidev/eve-box`. The source lives in the public [`ariana-dot-dev/eve-box`](https://github.com/ariana-dot-dev/eve-box) repository.
-
-Publish from a maintainer's local computer. Do **not** publish from an agent or CI unless release automation is added later.
-
-## First public npm release
-
-From a fresh local checkout of `main`:
+A maintainer publishes from a local computer. Agents and CI do not publish.
 
 ```bash
-# 1. Update the local checkout.
-git checkout main
-git pull --ff-only origin main
-
-# 2. Verify npm auth. If this fails, run `npm login` and then retry `npm whoami`.
-npm whoami
-npm ping
-
-# 3. Install exactly from the lockfile.
+git checkout main && git pull --ff-only origin main
+npm whoami                       # log in first if this fails
 npm ci
-
-# 4. Run the real Box-backed Eve adapter tests.
-# Use a real key from the Box dashboard/API keys tab.
-# These are the Eve correctness tests; they require BOX_API_KEY and use one shared Box with ttlSeconds=300.
-export BOX_API_KEY=box_your_real_key_here
-npm run test:eve-box
-
-# 5. Build the package artifacts.
-npm run build
-
-# 6. Packaging safety check only: inspect package contents without publishing.
-# This is not an Eve correctness test.
-npm pack --dry-run
-
-# 7. Packaging safety check only: exercise npm publish validation without publishing.
-# This is not an Eve correctness test.
-npm publish --dry-run --access public
-
-# 8. Publish the first public scoped version.
+npm run e2e                      # needs BOAT_API_KEY in .env; must end with "0 failed"
+npm pack --dry-run               # the package holds dist/ and README.md only
 npm publish --access public
-
-# 9. Confirm npm now serves the released version.
-npm view @asciidev/eve-box version
+npm view @boatdev/eve version
 ```
 
-Notes:
+After the first release of `@boatdev/eve`, mark the old package:
 
-- Keep the package name exactly `@asciidev/eve-box` (all lowercase), matching npm scoped-package rules and the `package.json` name.
-- The first publish of a scoped package must include `--access public`; `publishConfig.access` is also set to `public` as a safeguard.
-- The test suite (`npm test`) runs against a live Box and requires a real `BOX_API_KEY`.
-- Never commit a real `BOX_API_KEY`. Keep it in a git-ignored `.env` or your shell environment only.
-- If `npm view @asciidev/eve-box version` returns a version before the first publish, choose a new unpublished semver version in `package.json` before publishing.
+```bash
+npm deprecate @asciidev/eve-box "Renamed to @boatdev/eve. It needs Eve 1.x: see https://docs.boat.dev/integrations/eve"
+```
+
+`@asciidev/eve-box` 0.1.6 stays on npm for Eve 0.x apps. It gets no new version: Eve 1.x removed the interface that it implements.
