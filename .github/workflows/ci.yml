@@ -23,13 +23,14 @@ jobs:
       - name: Build
         run: npm run build
 
-      - name: Run real Box-backed Eve tests
+      - name: Run the end-to-end test on real boat sandboxes
+        timeout-minutes: 40
         env:
-          BOX_API_KEY: ${{ secrets.BOX_API_KEY }}
+          # A key with the action network.write (preset admin).
+          BOAT_API_KEY: ${{ secrets.BOAT_API_KEY }}
         run: |
-          if [ -z "$BOX_API_KEY" ]; then
-            echo "::warning::BOX_API_KEY secret not set; skipping real Box-backed Eve tests."
-            echo "These tests require a real Box API key and cannot run on fork PRs."
+          if [ -z "$BOAT_API_KEY" ]; then
+            echo "::warning::BOAT_API_KEY secret is not set. The end-to-end test does not run. It cannot run on fork PRs."
             exit 0
           fi
-          npm run test:eve-box
+          npm run e2e

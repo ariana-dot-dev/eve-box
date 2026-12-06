@@ -1,86 +1,100 @@
-# @asciidev/eve-box
+# @boatdev/eve
 
-Eve sandbox backend for [Ascii Box](https://box.ascii.dev). Run your Eve sandboxes on Box — the backend maps Eve's filesystem and process operations onto the Box API.
+Eve sandbox provider for [boat](https://boat.dev). Each Eve session runs on its own boat sandbox: a full Ubuntu VM.
 
-New to Eve or Box? The **[zero-to-one guide](https://docs.ascii.dev/box/integrations/eve)** walks through the whole setup from scratch.
+Needs Eve 1.1 or later and Node 24 or later. For Eve 0.x, use the old package `@asciidev/eve-box`.
 
 ## Install
 
 ```bash
-npm install @asciidev/eve-box eve
+npm install @boatdev/eve
 ```
 
-## Usage
-
-```ts
-import { defineSandbox } from "eve/sandbox";
-import { asciiBox } from "@asciidev/eve-box";
-
-export default defineSandbox({
-  backend: asciiBox({ apiKey: process.env.BOX_API_KEY! }),
-});
-```
-
-### Options
-
-`asciiBox(options)` accepts:
-
-- `apiKey` — Box API key. Defaults to `process.env.BOX_API_KEY`.
-- `baseUrl` — Box API base URL. Defaults to the public Box API.
-- `name` — name (or `(input) => string`) for boxes Eve creates.
-- `ttlSeconds` — auto-archive TTL for boxes. Defaults to `3600`.
-- `noEnv` — withhold your Box account's secrets and credentials from every box (see below). Defaults to `false`.
-- `env` — per-box environment variables for every box Eve creates (see below).
-- `pollMs` — poll cadence for `spawn()` streams and `wait()`.
-- `commandTimeoutMs` — timeout for blocking `run()` commands.
-- `networkPolicy` — see below.
-
-### Running agents for other people
-
-By default a box inherits **your** Box account (your secrets, secret files, GitHub-credentialed repos, and SSH identity) — fine for your own agents, unsafe for ones other people drive. For any multi-tenant or public agent, set `noEnv: true` so boxes get none of that and are confined to themselves.
-
-A no-env box starts empty, so you give it exactly what it needs — secrets through `env`, files and setup through Eve's `onSession` hook:
-
-```ts
-import { defineSandbox } from "eve/sandbox";
-import { asciiBox } from "@asciidev/eve-box";
-
-export default defineSandbox({
-  backend: asciiBox({
-    apiKey: process.env.BOX_API_KEY!,
-    noEnv: true,
-    // Scoped secrets — the only env this box gets:
-    env: { MY_APP_TOKEN: process.env.MY_APP_TOKEN! },
-  }),
-  async onSession({ use }) {
-    const sandbox = await use();
-    // Seed files and run setup with the session API. These wrap Box's
-    // file and command APIs, so you don't need `box scp` or `box ssh`.
-    await sandbox.writeTextFile({ path: "config/app.json", content: JSON.stringify({ mode: "prod" }) });
-    await sandbox.run({ command: "git clone https://github.com/acme/public-repo . && npm ci" });
-  },
-});
-```
-
-`env` keys merge over account variables (per-box wins; ≤100 vars, 64KB total; reserved Box-internal names rejected). `writeFile`/`readFile` move bytes in and out and `run`/`spawn` execute commands — the Eve-native equivalents of `box scp` and `box ssh <id> <cmd>`. A no-env box can't reach your private repos, so clone public ones or have the user authenticate inside the box.
-
-### Network policies
-
-Box does not yet support Eve's fine-grained network policies. The backend accepts `"allow-all"` and throws `EveBoxUnsupportedError` for stricter policies, so you don't get a false sense of isolation. Use Eve's Vercel or microsandbox backends if you need firewall-backed policies.
-
-## Documentation
-
-- **[Eve on Box guide](https://docs.ascii.dev/box/integrations/eve)** — a self-contained, zero-to-one walkthrough.
-- [`docs/eve-box-backend.md`](./docs/eve-box-backend.md) — full capability mapping and current limitations.
-
-## Development
+Set the boat API key where the Eve server runs:
 
 ```bash
-npm install
-cp .env.example .env   # add your BOX_API_KEY
-npm test
+BOAT_API_KEY=boat_your_key
 ```
 
-## License
+## Use
 
-MIT
+```ts
+// agent/sandbox.ts
+import { defineSandbox } from "eve/sandbox";
+import { BoatSandbox } from "@boatdev/eve";
+
+export const environment = BoatSandbox.environment({ ttlSeconds: 3600 });
+
+export default defineSandbox(() => environment.open());
+```
+
+`boat(options)` is a short form of `BoatSandbox.environment(options)`.
+
+## Environment options
+
+| Option | Default | Effect |
+|---|---|---|
+| `apiKey` | `BOAT_API_KEY` | The boat API key. |
+| `ttlSeconds` | `3600` | boat stops the sandbox after this time without use. `null` turns the auto-stop off. |
+| `type` | `default` | Machine size: `small`, `default`, `large`, `xlarge`. |
+| `env` | none | Variables for each sandbox. |
+| `noEnv` | `false` | `true` gives the sandbox none of the secrets of your boat account. |
+| `environment` | your default | Name of the boat environment. |
+| `from` | none | Name of a saved snapshot. Each sandbox starts from it. |
+| `name`, `labels` | `eve` | Name prefix and labels of the sandboxes. |
+| `prepare`, `idleTimeoutMs` | Eve defaults | Standard Eve options. |
+
+`environment.open()` takes `networkPolicy` and `env`. They apply when the call creates the sandbox.
+
+## What each Eve operation does on boat
+
+| Eve | boat |
+|---|---|
+| New session | Creates one sandbox. The label `eve-session` and an idempotency key make it one per session. |
+| Session continues | Uses the same sandbox. Resumes it if it is stopped. |
+| `sandbox.stop()`, idle timeout | Stops the sandbox. boat saves the disk. |
+| `sandbox.delete()`, session end | Deletes the sandbox. |
+| `run()`, `spawn()` | A Bash login shell as `user`. Output streams while the command runs. No time limit. |
+| `kill()`, abort signal | Stops the command. |
+| File read, write, remove | Any path, any bytes. The workspace root is `/home/user/workspace`. |
+| Workspace seeds, skills, `prepare` | Built once into a saved snapshot named `eve-<template key>`. Each new sandbox starts from it. |
+| `networkPolicy`, `setNetworkPolicy()` | Enforced by the host of the sandbox. See below. |
+
+## Network policy
+
+```ts
+export default defineSandbox(() => environment.open({ networkPolicy: { allow: ["api.github.com", "*.npmjs.org"] } }));
+
+// In a tool:
+const sandbox = await ctx.getSandbox(environment);
+await sandbox.setNetworkPolicy("deny-all");
+```
+
+| Eve policy | boat |
+|---|---|
+| `"allow-all"` | `open` |
+| `"deny-all"` | `deny` |
+| `{ allow: [domains] }`, `subnets.allow` | `allow` with the domains and the CIDRs |
+| `subnets.deny` | Throws `BoatUnsupportedError`. boat has no deny list. |
+| Rules with `transform`, `forwardURL`, `match` | Throws `BoatUnsupportedError`. boat does not change requests. |
+
+The API key needs the action `network.write` to set a policy. The key preset `admin` has it. The preset `ci` does not: boat answers 403.
+
+## Limits
+
+- `spawn({ stdin: true })` throws. boat has no stream to the standard input of a running command.
+- Command output is text. Bytes that are not UTF-8 arrive as U+FFFD. Write binary output to a file and read the file.
+- A domain in an allow-list opens TCP ports 443 and 80. An IP or a CIDR opens all ports.
+- Eve never ends a keyed MCP tool session, and refuses `sandbox.delete()` in it. boat stops that sandbox at `ttlSeconds` and keeps its disk for the next call.
+- Eve 1.9.0 fails to end the session of an MCP tool call that has no session key (`Context key "eve.session" is not set`). Its sandbox runs until `ttlSeconds`, then stops. Delete such sandboxes with the label `eve-session`.
+- Under a closed policy, plain HTTP to a bare IP address (`http://1.2.3.4`) gets an HTTP 200 answer with the boat page. No traffic reaches the address. Do not use the HTTP status of such a request to test a policy.
+
+## Test
+
+```bash
+cp .env.example .env   # set BOAT_API_KEY
+npm install
+npm run e2e
+```
+
+The test starts a real Eve app (`e2e/app`) and runs every operation on real boat sandboxes. It deletes each sandbox that it made.

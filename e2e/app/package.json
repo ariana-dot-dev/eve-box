@@ -1,0 +1,11 @@
+{
+  "name": "boat-eve-e2e-app",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#*": "./agent/*"
+  },
+  "dependencies": {
+    "eve": "^1.9.0"
+  }
+}
